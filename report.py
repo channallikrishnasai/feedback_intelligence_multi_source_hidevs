@@ -63,8 +63,8 @@ def build_pdf(df: pd.DataFrame, app_name: str = "App") -> bytes:
     line("Top issues", 13, "B", 8)
     if issues.empty:
         line("No recurring issues were found in negative reviews.")
-    for i, issue in issues.head(5).iterrows():
-        line(f"{i + 1}. {issue['topic']} [{issue['priority']}]", 11, "B")
+    for i, (_, issue) in enumerate(issues.head(5).iterrows(), 1):
+        line(f"{i}. {issue['topic']} [{issue['priority']}]", 11, "B")
         line(f"{issue['negative_reviews']} negative reviews ({issue['share']}% of all reviews)")
         line(f"Example: {issue['example']}", 9, "I", 5)
         pdf.ln(1)

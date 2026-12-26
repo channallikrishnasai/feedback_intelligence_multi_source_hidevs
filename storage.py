@@ -35,6 +35,6 @@ def load(apps: list[str]) -> pd.DataFrame:
     marks = ", ".join("?" * len(apps))
     with closing(_connect()) as connection:
         df = pd.read_sql_query(f"SELECT {', '.join(COLUMNS)} FROM reviews WHERE app IN ({marks})",
-                               connection, params=apps, parse_dates=["date"])
+                               connection, params=tuple(apps), parse_dates=["date"])
     df["rating"] = df["rating"].astype(float)
     return df
