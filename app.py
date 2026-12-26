@@ -70,7 +70,7 @@ if view.empty:
 
 summary = analysis.summarize(view)
 issues = analysis.find_issues(view)
-m = st.columns(5)
+m = st.columns([1, 1, 1, 1, 1.5])
 m[0].metric("Reviews", summary["total"])
 m[1].metric("Average rating", "n/a" if pd.isna(summary["average_rating"]) else f"{summary['average_rating']:.2f}")
 m[2].metric("Positive", f"{summary['positive']:.0%}")
@@ -85,7 +85,8 @@ left, right = st.columns(2)
 left.subheader("Average sentiment per day")
 left.line_chart(analysis.daily_sentiment(view)["mean"], y_label="Sentiment (-1 to 1)", x_label="")
 right.subheader("Sentiment by source")
-right.bar_chart(pd.crosstab(view["source"], view["sentiment"]), y_label="Reviews", x_label="")
+by_source = pd.crosstab(view["source"], view["sentiment"]).reindex(columns=list(report.COLORS), fill_value=0)
+right.bar_chart(by_source, color=list(report.COLORS.values()), y_label="Reviews", x_label="")
 
 st.subheader("Issues by priority")
 st.caption("Share: % of all reviews. Change: percentage points, later half of the period against the earlier half.")

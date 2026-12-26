@@ -2,6 +2,10 @@
 
 Collects app reviews and survey answers, measures sentiment, ranks recurring issues and creates a weekly PDF report.
 
+![Dashboard](docs/dashboard.png)
+
+![Issues and reviews](docs/issues.png)
+
 ## Setup
 
 Requires Python 3.10 or later. No API keys are needed.
