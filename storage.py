@@ -24,8 +24,9 @@ def _connect() -> sqlite3.Connection:
 
 def save(df: pd.DataFrame, app: str) -> None:
     """Add reviews. A review that was edited in the store replaces its older copy."""
-    rows = [(app, r.source, str(r.id), r.date.isoformat(sep=" ", timespec="seconds"),
-             None if pd.isna(r.rating) else float(r.rating), r.text) for r in df.itertuples()]
+    dates = df["date"].dt.strftime("%Y-%m-%d %H:%M:%S")
+    ratings = [None if pd.isna(r) else float(r) for r in df["rating"]]
+    rows = [(app, *row) for row in zip(df["source"], df["id"].astype(str), dates, ratings, df["text"])]
     with closing(_connect()) as connection, connection:
         connection.executemany("INSERT OR REPLACE INTO reviews VALUES (?, ?, ?, ?, ?, ?)", rows)
 

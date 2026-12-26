@@ -1,5 +1,8 @@
 """Collect reviews from Google Play, the App Store and CSV files in one format."""
+from collections.abc import Iterable
 from datetime import timezone
+from pathlib import Path
+from typing import IO, Any
 
 import pandas as pd
 import requests
@@ -14,8 +17,8 @@ class FetchError(Exception):
     """A source could not be read. The message is safe to show to users."""
 
 
-def normalize(rows, source):
-    df = pd.DataFrame(rows, columns=["id", "date", "rating", "text"])
+def normalize(rows: Iterable[Any], source: str) -> pd.DataFrame:
+    df = pd.DataFrame(list(rows), columns=["id", "date", "rating", "text"])
     df["source"] = source
     df["date"] = pd.to_datetime(df["date"], utc=True, errors="coerce", format="mixed").dt.tz_localize(None)
     df["rating"] = pd.to_numeric(df["rating"], errors="coerce")
@@ -25,7 +28,7 @@ def normalize(rows, source):
     return df.drop_duplicates("id")[COLUMNS].reset_index(drop=True)
 
 
-def fetch_google_play(app_id, count=200, country="us"):
+def fetch_google_play(app_id: str, count: int = 200, country: str = "us") -> pd.DataFrame:
     try:
         items, _ = reviews(app_id, lang="en", country=country, sort=Sort.NEWEST, count=count)
     except Exception as e:  # the library raises many unrelated error types
@@ -39,13 +42,13 @@ def fetch_google_play(app_id, count=200, country="us"):
     )
 
 
-def fetch_app_store(app_id, count=200, country="us"):
+def fetch_app_store(app_id: str, count: int = 200, country: str = "us") -> pd.DataFrame:
     if not str(app_id).isdigit():
         raise FetchError("App Store: the app ID must be a number, for example 324684580.")
     session = requests.Session()
     retry = Retry(total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504])
     session.mount("https://", HTTPAdapter(max_retries=retry))
-    rows = []
+    rows: list[tuple[str, str, str, str]] = []
     # The feed has at most 10 pages of 50 reviews
     for page in range(1, min(10, -(-count // 50)) + 1):
         url = (f"https://itunes.apple.com/{country}/rss/customerreviews/"
@@ -70,7 +73,7 @@ def fetch_app_store(app_id, count=200, country="us"):
     return normalize(rows[:count], "App Store")
 
 
-def load_csv(file):
+def load_csv(file: str | Path | IO[Any]) -> pd.DataFrame:
     try:
         df = pd.read_csv(file)
     except (ValueError, OSError) as e:

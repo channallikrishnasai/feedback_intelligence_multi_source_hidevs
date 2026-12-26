@@ -46,6 +46,16 @@ def test_frequent_negative_topic_is_critical():
     assert analysis.find_issues(make([(0, 5, "great")])).empty
 
 
+def test_themes_separate_unlisted_complaints():
+    df = make([(0, 1, f"terrible shuffle repeats songs {i}") for i in range(8)]
+              + [(0, 1, f"awful lyrics translation missing {i}") for i in range(8)])
+    themes = analysis.find_themes(df)
+    assert themes["reviews"].sum() == 16
+    assert any("shuffle" in t for t in themes["theme"]) and any("lyrics" in t for t in themes["theme"])
+    assert analysis.find_themes(df.head(3)).empty
+    assert analysis.find_themes(make([(0, 1, f"hate{i}") for i in range(12)])).empty
+
+
 def test_csv_validation():
     df = fetchers.load_csv(StringIO("Date,Text,Rating\n2026-01-01,Good,9\nbad date,x,3\n2026-01-02,,3\n"))
     assert len(df) == 1 and pd.isna(df["rating"][0])

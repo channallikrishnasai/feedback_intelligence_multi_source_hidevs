@@ -1,5 +1,6 @@
 """Streamlit dashboard. Run with: streamlit run app.py"""
 import sqlite3
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -32,13 +33,13 @@ if submitted:
     jobs = []
     # Each source has a history key, so different apps and countries never mix
     if play_id:
-        jobs.append((f"{play_id.strip()}/{country}", lambda: google_play(play_id.strip(), count, country)))
+        jobs.append((f"{play_id.strip()}/{country}", partial(google_play, play_id.strip(), count, country)))
     if store_id:
-        jobs.append((f"{store_id.strip()}/{country}", lambda: app_store(store_id.strip(), count, country)))
+        jobs.append((f"{store_id.strip()}/{country}", partial(app_store, store_id.strip(), count, country)))
     if upload:
-        jobs.append((f"survey/{name}", lambda: fetchers.load_csv(upload)))
+        jobs.append((f"survey/{name}", partial(fetchers.load_csv, upload)))
     if sample:
-        jobs.append(("sample survey", lambda: fetchers.load_csv(Path(__file__).with_name("sample_survey.csv"))))
+        jobs.append(("sample survey", partial(fetchers.load_csv, Path(__file__).with_name("sample_survey.csv"))))
     frames = []
     with st.spinner("Loading reviews..."):
         for key, job in jobs:
@@ -105,6 +106,14 @@ right.bar_chart(by_source, color=list(report.COLORS.values()), y_label="Reviews"
 st.subheader("Issues by priority")
 st.caption("Share: % of all reviews. Change: percentage points, later half of the period against the earlier half.")
 st.dataframe(issues, hide_index=True)
+
+st.subheader("Themes in negative reviews")
+themes = analysis.find_themes(view)
+if themes.empty:
+    st.caption("At least 10 negative reviews that share words are needed to find themes.")
+else:
+    st.caption("Found automatically from words that appear together, so they can reveal issues outside the list above.")
+    st.dataframe(themes, hide_index=True)
 
 st.subheader("Reviews")
 st.dataframe(view.sort_values("date", ascending=False)[

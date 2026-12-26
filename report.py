@@ -1,5 +1,6 @@
 """Weekly PDF report."""
 from io import BytesIO
+from typing import Any
 
 import pandas as pd
 from fpdf import FPDF
@@ -10,18 +11,18 @@ import analysis
 COLORS = {"positive": "#2e7d32", "neutral": "#9e9e9e", "negative": "#c62828"}
 
 
-def last_week(df):
+def last_week(df: pd.DataFrame) -> pd.DataFrame:
     return df[df["date"] > df["date"].max() - pd.Timedelta(days=7)]
 
 
-def _charts(df):
+def _charts(df: pd.DataFrame) -> BytesIO:
     figure = Figure(figsize=(9, 3.2), layout="constrained")
     left, right = figure.subplots(1, 2)
     daily = analysis.daily_sentiment(df)
-    left.plot(daily.index.strftime("%d %b"), daily["mean"], marker="o", color="#5e35b1")
+    left.plot(pd.DatetimeIndex(daily.index).strftime("%d %b"), daily["mean"], marker="o", color="#5e35b1")
     left.axhline(0, color="#bdbdbd", linewidth=1)
     left.set(title="Average sentiment per day", ylim=(-1, 1))
-    counts = df["sentiment"].value_counts().reindex(COLORS, fill_value=0)
+    counts = df["sentiment"].value_counts().reindex(list(COLORS), fill_value=0)
     right.bar(counts.index, counts, color=list(COLORS.values()))
     right.set_title("Reviews by sentiment")
     image = BytesIO()
@@ -29,19 +30,19 @@ def _charts(df):
     return image
 
 
-def _clean(text):
+def _clean(text: str) -> str:
     # The built-in PDF fonts support Latin-1 only
     return " ".join(str(text).encode("latin-1", "ignore").decode("latin-1").split())
 
 
-def build_pdf(df, app_name="App"):
+def build_pdf(df: pd.DataFrame, app_name: str = "App") -> bytes:
     week = last_week(df)
     summary, issues = analysis.summarize(week), analysis.find_issues(week)
     pdf = FPDF()
     pdf.set_auto_page_break(True, margin=15)
     pdf.add_page()
 
-    def line(text, size=10, style="", height=6):
+    def line(text: str, size: int = 10, style: Any = "", height: int = 6) -> None:
         pdf.set_font("Helvetica", style, size)
         pdf.multi_cell(0, height, _clean(text), new_x="LMARGIN", new_y="NEXT")
 
