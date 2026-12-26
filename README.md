@@ -2,6 +2,8 @@
 
 Collects app reviews and survey answers, measures sentiment, ranks recurring issues and creates a weekly PDF report.
 
+[Watch the demo video](https://youtu.be/8e_zGakDL4Q) (1 min 28 s, computer-generated narration)
+
 ![Dashboard](docs/dashboard.png)
 
 ![Issues and reviews](docs/issues.png)
