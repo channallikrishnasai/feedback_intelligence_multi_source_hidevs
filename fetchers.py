@@ -81,7 +81,9 @@ def load_csv(file):
         raise FetchError(f"CSV: missing column(s): {', '.join(sorted(missing))}")
     if "rating" not in df:
         df["rating"] = None
-    df["id"] = [f"csv-{i}" for i in range(len(df))]
+    # Content-based IDs: importing the same file twice adds nothing to the saved history
+    key = pd.util.hash_pandas_object(df[["date", "rating", "text"]].astype(str), index=False)
+    df["id"] = [f"csv-{k:016x}-{n}" for k, n in zip(key, key.groupby(key).cumcount())]
     result = normalize(df[["id", "date", "rating", "text"]].values.tolist(), "CSV survey")
     if result.empty:
         raise FetchError("CSV: no rows with a valid date and text.")

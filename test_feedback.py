@@ -10,6 +10,12 @@ from streamlit.testing.v1 import AppTest
 import analysis
 import fetchers
 import report
+import storage
+
+
+@pytest.fixture(autouse=True)
+def database(tmp_path, monkeypatch):
+    monkeypatch.setenv("FEEDBACK_DB", str(tmp_path / "test.db"))
 
 
 def make(rows):
@@ -48,6 +54,23 @@ def test_csv_validation():
             fetchers.load_csv(StringIO(broken))
 
 
+def test_history_is_kept_per_app_without_duplicates():
+    old, new = make([(0, 5, "good")]), make([(0, None, "edited"), (1, 1, "bad")])
+    storage.save(old, "a")
+    storage.save(new, "a")
+    storage.save(old, "b")
+    saved = storage.load(["a"]).sort_values("date")
+    assert list(saved["text"]) == ["edited", "bad"]
+    assert pd.isna(saved["rating"].iloc[0]) and saved["date"].iloc[1] == new["date"].iloc[1]
+    assert len(storage.load(["a", "b"])) == 3 and storage.load(["none"]).empty
+
+
+def test_same_csv_gives_same_ids_and_keeps_repeated_answers():
+    text = "date,text\n2026-01-01,Good\n2026-01-01,Good\n"
+    first, second = (fetchers.load_csv(StringIO(text)) for _ in range(2))
+    assert len(first) == 2 and list(first["id"]) == list(second["id"])
+
+
 def test_network_errors_become_fetch_errors(monkeypatch):
     def fail(*args, **kwargs):
         raise requests.ConnectionError("offline")
@@ -77,3 +100,16 @@ def test_dashboard_with_sample_survey():
     assert app.metric[0].value == "10"
     app.multiselect[1].set_value(["negative"]).run()
     assert not app.exception and int(app.metric[0].value) < 10
+
+
+def test_dashboard_uses_history_when_a_store_is_offline(monkeypatch):
+    def offline(*args, **kwargs):
+        raise fetchers.FetchError("offline")
+    storage.save(fetchers.normalize([(1, "2026-01-01", 5, "great")], "Google Play"), "com.offline/us")
+    monkeypatch.setattr(fetchers, "fetch_google_play", offline)
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=60).run()
+    app.sidebar.text_input[1].set_value("com.offline")
+    app.sidebar.text_input[2].set_value("")
+    app.sidebar.button[0].click().run()
+    assert not app.exception and app.warning[0].value == "offline"
+    assert app.metric[0].value == "1"

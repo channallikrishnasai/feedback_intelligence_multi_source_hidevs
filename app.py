@@ -1,4 +1,5 @@
 """Streamlit dashboard. Run with: streamlit run app.py"""
+import sqlite3
 from pathlib import Path
 
 import pandas as pd
@@ -7,6 +8,7 @@ import streamlit as st
 import analysis
 import fetchers
 import report
+import storage
 
 st.set_page_config(page_title="Feedback Intelligence", layout="wide")
 google_play = st.cache_data(ttl=900, show_spinner=False)(fetchers.fetch_google_play)
@@ -23,25 +25,37 @@ with st.sidebar.form("sources"):
     count = st.slider("Reviews per store", 50, 500, 200, 50)
     upload = st.file_uploader("Survey CSV (date, text, optional rating)", type="csv")
     sample = st.checkbox("Include the sample survey")
+    history = st.checkbox("Include saved reviews", True, help="Adds reviews from earlier downloads of the same sources")
     submitted = st.form_submit_button("Load feedback", type="primary")
 
 if submitted:
     jobs = []
+    # Each source has a history key, so different apps and countries never mix
     if play_id:
-        jobs.append(lambda: google_play(play_id.strip(), count, country))
+        jobs.append((f"{play_id.strip()}/{country}", lambda: google_play(play_id.strip(), count, country)))
     if store_id:
-        jobs.append(lambda: app_store(store_id.strip(), count, country))
+        jobs.append((f"{store_id.strip()}/{country}", lambda: app_store(store_id.strip(), count, country)))
     if upload:
-        jobs.append(lambda: fetchers.load_csv(upload))
+        jobs.append((f"survey/{name}", lambda: fetchers.load_csv(upload)))
     if sample:
-        jobs.append(lambda: fetchers.load_csv(Path(__file__).with_name("sample_survey.csv")))
+        jobs.append(("sample survey", lambda: fetchers.load_csv(Path(__file__).with_name("sample_survey.csv"))))
     frames = []
     with st.spinner("Loading reviews..."):
-        for job in jobs:
+        for key, job in jobs:
             try:
                 frames.append(job())
+                storage.save(frames[-1], key)
             except fetchers.FetchError as e:  # one failed source must not stop the others
                 st.warning(str(e))
+            except (sqlite3.Error, OSError) as e:
+                st.warning(f"Reviews could not be saved ({type(e).__name__}).")
+        if history and jobs:
+            try:
+                saved = storage.load([key for key, _ in jobs])
+                frames = [pd.concat([*frames, saved]).drop_duplicates(["source", "id"])]
+            except (sqlite3.Error, OSError) as e:
+                st.warning(f"Saved reviews could not be read ({type(e).__name__}).")
+    frames = [frame for frame in frames if not frame.empty]
     if frames:
         st.session_state["data"] = analysis.add_sentiment(pd.concat(frames, ignore_index=True))
         st.session_state["name"] = name
