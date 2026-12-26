@@ -1,0 +1,99 @@
+"""Streamlit dashboard. Run with: streamlit run app.py"""
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+import analysis
+import fetchers
+import report
+
+st.set_page_config(page_title="Feedback Intelligence", layout="wide")
+google_play = st.cache_data(ttl=900, show_spinner=False)(fetchers.fetch_google_play)
+app_store = st.cache_data(ttl=900, show_spinner=False)(fetchers.fetch_app_store)
+
+st.title("Feedback Intelligence System")
+
+with st.sidebar.form("sources"):
+    st.header("Sources")
+    name = st.text_input("App name", "Spotify")
+    play_id = st.text_input("Google Play app ID", "com.spotify.music", help="Leave empty to skip")
+    store_id = st.text_input("App Store app ID", "324684580", help="Leave empty to skip")
+    country = st.text_input("Country code", "us", max_chars=2).lower()
+    count = st.slider("Reviews per store", 50, 500, 200, 50)
+    upload = st.file_uploader("Survey CSV (date, text, optional rating)", type="csv")
+    sample = st.checkbox("Include the sample survey")
+    submitted = st.form_submit_button("Load feedback", type="primary")
+
+if submitted:
+    jobs = []
+    if play_id:
+        jobs.append(lambda: google_play(play_id.strip(), count, country))
+    if store_id:
+        jobs.append(lambda: app_store(store_id.strip(), count, country))
+    if upload:
+        jobs.append(lambda: fetchers.load_csv(upload))
+    if sample:
+        jobs.append(lambda: fetchers.load_csv(Path(__file__).with_name("sample_survey.csv")))
+    frames = []
+    with st.spinner("Loading reviews..."):
+        for job in jobs:
+            try:
+                frames.append(job())
+            except fetchers.FetchError as e:  # one failed source must not stop the others
+                st.warning(str(e))
+    if frames:
+        st.session_state["data"] = analysis.add_sentiment(pd.concat(frames, ignore_index=True))
+        st.session_state["name"] = name
+
+if "data" not in st.session_state:
+    st.info("Choose your sources on the left, then select Load feedback.")
+    st.stop()
+
+data = st.session_state["data"]
+first, last = data["date"].min().date(), data["date"].max().date()
+a, b, c = st.columns(3)
+dates = a.date_input("Date range", (first, last), min_value=first, max_value=last)
+sources = b.multiselect("Source", sorted(data["source"].unique()), placeholder="All sources")
+moods = c.multiselect("Sentiment", ["positive", "neutral", "negative"], placeholder="All sentiments")
+if len(dates) != 2:
+    st.info("Select an end date.")
+    st.stop()
+view = data[data["date"].dt.date.between(*dates)]
+if sources:
+    view = view[view["source"].isin(sources)]
+if moods:
+    view = view[view["sentiment"].isin(moods)]
+if view.empty:
+    st.warning("No feedback matches these filters.")
+    st.stop()
+
+summary = analysis.summarize(view)
+issues = analysis.find_issues(view)
+m = st.columns(5)
+m[0].metric("Reviews", summary["total"])
+m[1].metric("Average rating", "n/a" if pd.isna(summary["average_rating"]) else f"{summary['average_rating']:.2f}")
+m[2].metric("Positive", f"{summary['positive']:.0%}")
+m[3].metric("Negative", f"{summary['negative']:.0%}")
+m[4].metric("Sentiment trend", summary["trend"]["direction"].capitalize(), summary["trend"]["change"])
+
+critical = issues[issues["priority"] == "critical"]
+if not critical.empty:
+    st.error("Critical issues: " + ", ".join(critical["topic"]))
+
+left, right = st.columns(2)
+left.subheader("Average sentiment per day")
+left.line_chart(analysis.daily_sentiment(view)["mean"], y_label="Sentiment (-1 to 1)", x_label="")
+right.subheader("Sentiment by source")
+right.bar_chart(pd.crosstab(view["source"], view["sentiment"]), y_label="Reviews", x_label="")
+
+st.subheader("Issues by priority")
+st.caption("Share: % of all reviews. Change: percentage points, later half of the period against the earlier half.")
+st.dataframe(issues, hide_index=True)
+
+st.subheader("Reviews")
+st.dataframe(view.sort_values("date", ascending=False)[
+    ["date", "source", "rating", "sentiment", "confidence", "text"]], hide_index=True)
+
+st.download_button("Download weekly PDF report", report.build_pdf(view, st.session_state["name"]),
+                   "weekly_report.pdf", "application/pdf")
